@@ -456,6 +456,72 @@ struct ReviewOrderView: View {
                 .padding(16)
             }
         }
+        .sheet(isPresented: Binding(get: { model.order.kid != nil }, set: { shown in if !shown, model.order.kid != nil { model.cancelKid() } })) {
+            KidSheet()
+        }
+    }
+}
+
+/// "Before you invest" (CTL-WM-207 pre-trade KID disclosure), demo_web_app docs/UI-SPEC.md § KID sheet.
+struct KidSheet: View {
+    @EnvironmentObject var model: WealthAppModel
+
+    var body: some View {
+        if let kid = model.order.kid {
+            let disclosure = kid.step.disclosure
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Before you invest").font(.system(size: 22, weight: .bold)).foregroundStyle(LW.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Please read the Key Information Document for \(disclosure.fundName) before you place this order.")
+                        .font(.system(size: 14)).foregroundStyle(LW.soft)
+                    HStack(alignment: .top, spacing: 12) {
+                        Text("📄").font(.system(size: 22))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(disclosure.documentTitle).font(.system(size: 15, weight: .bold)).foregroundStyle(LW.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("kid-document")
+                            Text("Version \(disclosure.kidVersion)").font(.system(size: 13)).foregroundStyle(LW.soft)
+                                .accessibilityIdentifier("kid-version")
+                        }
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(LW.page, in: RoundedRectangle(cornerRadius: 12))
+                    Text("Risk indicator \(disclosure.riskIndicator) of 7 · \(disclosure.costsSummary)")
+                        .font(.system(size: 13)).foregroundStyle(LW.ink)
+                    Button { model.order.kid?.acknowledged.toggle() } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: kid.acknowledged ? "checkmark.square.fill" : "square")
+                                .font(.system(size: 22)).foregroundStyle(LW.brand)
+                            Text("I have read the Key Information Document").font(.system(size: 15, weight: .semibold)).foregroundStyle(LW.ink)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    .disabled(kid.busy)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityValue(kid.acknowledged ? "checked" : "unchecked")
+                    .accessibilityAddTraits(kid.acknowledged ? .isSelected : [])
+                    .accessibilityIdentifier("kid-acknowledge")
+                    if kid.showsExpired {
+                        Text("This document has been updated or has expired. Please review it again.")
+                            .font(.system(size: 14)).foregroundStyle(LW.red)
+                            .accessibilityIdentifier("kid-error")
+                    }
+                    PrimaryButton(title: kid.busy ? "Placing order…" : "Confirm and invest", id: "kid-confirm", enabled: kid.canConfirm) { model.confirmKid() }
+                    LinkButton(title: "Cancel", id: "kid-cancel") { model.cancelKid() }
+                        .disabled(kid.busy)
+                }
+                .padding(20)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("kid-sheet")
+            .presentationBackground(Color.white)
+            .presentationDetents([.fraction(0.6), .large])
+            .presentationDragIndicator(.visible)
+            .interactiveDismissDisabled(kid.busy)
+        }
     }
 }
 
