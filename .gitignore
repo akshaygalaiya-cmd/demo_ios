@@ -1,0 +1,8 @@
+.build/
+build/
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+artifacts/
+.DS_Store
+LloydsWealthApp/Info.plist
