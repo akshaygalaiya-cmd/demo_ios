@@ -1,0 +1,49 @@
+name: LloydsWealth
+options:
+  xcodeVersion: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "1"
+packages:
+  LloydsWealthKit:
+    path: LloydsWealthKit
+targets:
+  LloydsWealthApp:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: LloydsWealthApp
+    dependencies:
+      - package: LloydsWealthKit
+        product: LloydsWealthKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lloyds.wealth.demo
+        PRODUCT_NAME: LloydsWealthApp
+        MARKETING_VERSION: "26.12.1"
+        CURRENT_PROJECT_VERSION: "261201"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Lloyds Wealth
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UIUserInterfaceStyle: Light
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGNING_ALLOWED: YES
+    info:
+      path: LloydsWealthApp/Info.plist
+      properties:
+        CFBundleDisplayName: Lloyds Wealth
+        UILaunchScreen: {}
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+schemes:
+  LloydsWealthApp:
+    build:
+      targets:
+        LloydsWealthApp: all
+    run:
+      config: Debug
