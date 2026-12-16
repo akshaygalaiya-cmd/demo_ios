@@ -39,12 +39,17 @@ public enum OrderError: Error, Equatable, Sendable {
     case rejected(status: Int, backendCode: String, backendRequestId: String)
     /// Connectivity: stays local.
     case unavailable
+    /// 403 `KID_ACKNOWLEDGEMENT_REQUIRED` / `DISCLOSURE_TOKEN_INVALID` (CTL-WM-207): show the KID step, never reported.
+    case kidDisclosureRequired(backendCode: String, step: KidDisclosureStep)
+
+    public static let kidAcknowledgementRequired = "KID_ACKNOWLEDGEMENT_REQUIRED"
+    public static let disclosureTokenInvalid = "DISCLOSURE_TOKEN_INVALID"
 
     public static let clientCode = "LWM-ORD-4031"
 
     public var backendCode: String {
         switch self {
-        case .invalid(_, let code, _), .rejected(_, let code, _): return code
+        case .invalid(_, let code, _), .rejected(_, let code, _), .kidDisclosureRequired(let code, _): return code
         case .unavailable: return ""
         }
     }
@@ -57,6 +62,7 @@ public enum OrderError: Error, Equatable, Sendable {
     public var status: Int {
         switch self {
         case .invalid(let status, _, _), .rejected(let status, _, _): return status
+        case .kidDisclosureRequired: return 403
         case .unavailable: return 0
         }
     }
@@ -93,13 +99,25 @@ public struct OrderService: Sendable {
 
     /// Places a BUY order; returns the accepted order or throws `OrderError`.
     public func placeOrder(_ order: OrderRequest) async throws -> PlacedOrder {
-        let payload: [String: Any] = [
+        try await submit(order, acknowledgement: nil)
+    }
+
+    /// Resubmits the identical order with `kidAcknowledgement` built from the disclosure issued for it.
+    public func placeOrder(acknowledging step: KidDisclosureStep) async throws -> PlacedOrder {
+        let disclosure = step.disclosure
+        let bound = disclosure.isin == step.order.isin && !disclosure.token.isEmpty
+        return try await submit(step.order, acknowledgement: bound ? ["kidVersion": disclosure.kidVersion, "disclosureToken": disclosure.token] : nil)
+    }
+
+    private func submit(_ order: OrderRequest, acknowledgement: [String: String]?) async throws -> PlacedOrder {
+        var payload: [String: Any] = [
             "accountId": order.accountId,
             "isin": order.isin,
             "side": "BUY",
             "amountPence": order.amountPence,
             "channel": Self.channel,
         ]
+        payload["kidAcknowledgement"] = acknowledgement
         let result: HTTPResult
         do {
             let body = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
@@ -115,9 +133,14 @@ public struct OrderService: Sendable {
             let error: String?
             let order: PlacedOrder?
         }
+        struct DisclosureEnvelope: Decodable { let disclosure: KidDisclosure }
         let envelope = (try? JSONDecoder().decode(Envelope.self, from: result.body))
         if result.status == 201, envelope?.success == true, let placed = envelope?.order { return placed }
         let code = envelope?.code ?? ""
+        if result.status == 403, [OrderError.kidAcknowledgementRequired, OrderError.disclosureTokenInvalid].contains(code),
+           let disclosure = (try? JSONDecoder().decode(DisclosureEnvelope.self, from: result.body))?.disclosure {
+            throw OrderError.kidDisclosureRequired(backendCode: code, step: KidDisclosureStep(order: order, disclosure: disclosure))
+        }
         if result.status == 400 || result.status == 422 {
             throw OrderError.invalid(status: result.status, backendCode: code, message: envelope?.error ?? "")
         }

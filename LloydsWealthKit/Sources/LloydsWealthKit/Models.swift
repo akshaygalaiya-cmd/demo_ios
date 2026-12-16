@@ -95,3 +95,49 @@ public enum Money {
         (Double(amountPence) / pricePence * 100).rounded(.down) / 100
     }
 }
+
+/// The `disclosure` object of a 403 `KID_ACKNOWLEDGEMENT_REQUIRED` / `DISCLOSURE_TOKEN_INVALID` (CTL-WM-207).
+public struct KidDisclosure: Codable, Equatable, Sendable {
+    public let isin: String
+    public let fundName: String
+    public let kidVersion: String
+    public let documentTitle: String
+    public let riskIndicator: Int
+    public let costsSummary: String
+    public let token: String
+}
+
+/// A disclosure paired with the order it was issued for. Only `OrderService` creates one, from the orders API's answer
+/// to that exact order, so its token can never be sent with another fund, account or amount.
+public struct KidDisclosureStep: Equatable, Sendable {
+    public let order: OrderRequest
+    public let disclosure: KidDisclosure
+
+    init(order: OrderRequest, disclosure: KidDisclosure) {
+        self.order = order
+        self.disclosure = disclosure
+    }
+}
+
+/// State of the "Before you invest" sheet.
+public struct KidSheetState: Equatable, Sendable {
+    public private(set) var step: KidDisclosureStep
+    public var acknowledged = false
+    public var busy = false
+    /// Set after `DISCLOSURE_TOKEN_INVALID`: shows "This document has been updated or has expired…".
+    public private(set) var showsExpired = false
+
+    public init(step: KidDisclosureStep) {
+        self.step = step
+    }
+
+    public var canConfirm: Bool { acknowledged && !busy }
+
+    /// Swaps in the fresh disclosure the orders API issued with `DISCLOSURE_TOKEN_INVALID` and asks for a new tick.
+    public mutating func refresh(with fresh: KidDisclosureStep) {
+        step = fresh
+        acknowledged = false
+        busy = false
+        showsExpired = true
+    }
+}

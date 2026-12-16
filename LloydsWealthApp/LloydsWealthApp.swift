@@ -37,6 +37,7 @@ struct OrderUIState: Equatable {
     var error: OrderError?
     var invalid: String?
     var incident: String?
+    var kid: KidSheetState?
 }
 
 @MainActor
@@ -83,28 +84,47 @@ final class WealthAppModel: ObservableObject {
     func confirm() {
         guard let request = portfolio?.readyToInvest else { return }
         order = OrderUIState(busy: true)
-        Task { @MainActor in
-            do {
-                placed = try await service.placeOrder(request)
-                order = OrderUIState()
-                route = .placed
-            } catch let error as OrderError {
-                switch error {
-                case .invalid(_, _, let message):
-                    order = OrderUIState(invalid: message)
-                case .unavailable:
-                    order = OrderUIState()
-                    show("No connection. Try again.")
-                case .rejected:
-                    order = OrderUIState(error: error)
-                    let device = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"].map { "\($0) (Simulator)" } ?? UIDevice.current.model
-                    let outcome = await reporter.report(error, order: request, device: device, osVersion: "iOS \(UIDevice.current.systemVersion)")
-                    if case .delivered(_, let reference) = outcome, !reference.isEmpty { order.incident = reference }
+        Task { @MainActor in await submit(request) { try await self.service.placeOrder(request) } }
+    }
+
+    /// "Confirm and invest": resubmits the identical order with the acknowledgement for the disclosure on screen.
+    func confirmKid() {
+        guard let kid = order.kid, kid.canConfirm else { return }
+        order.kid?.busy = true
+        let step = kid.step
+        Task { @MainActor in await submit(step.order) { try await self.service.placeOrder(acknowledging: step) } }
+    }
+
+    /// Cancel at the KID step: nothing is placed and Review order is left as it was.
+    func cancelKid() { order = OrderUIState() }
+
+    private func submit(_ request: OrderRequest, _ send: () async throws -> PlacedOrder) async {
+        do {
+            placed = try await send()
+            order = OrderUIState()
+            route = .placed
+        } catch let error as OrderError {
+            switch error {
+            case .kidDisclosureRequired(_, let step):
+                if order.kid != nil {
+                    order.kid?.refresh(with: step)
+                } else {
+                    order = OrderUIState(kid: KidSheetState(step: step))
                 }
-            } catch {
+            case .invalid(_, _, let message):
+                order = OrderUIState(invalid: message)
+            case .unavailable:
                 order = OrderUIState()
                 show("No connection. Try again.")
+            case .rejected:
+                order = OrderUIState(error: error)
+                let device = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"].map { "\($0) (Simulator)" } ?? UIDevice.current.model
+                let outcome = await reporter.report(error, order: request, device: device, osVersion: "iOS \(UIDevice.current.systemVersion)")
+                if case .delivered(_, let reference) = outcome, !reference.isEmpty { order.incident = reference }
             }
+        } catch {
+            order = OrderUIState()
+            show("No connection. Try again.")
         }
     }
 
