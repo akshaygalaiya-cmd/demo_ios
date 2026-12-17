@@ -515,6 +515,7 @@ struct KidSheet: View {
             .background(Color.white, in: UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("kid-sheet")
+            .accessibilityAddTraits(.isModal)
         }
         .ignoresSafeArea(edges: .bottom)
     }
