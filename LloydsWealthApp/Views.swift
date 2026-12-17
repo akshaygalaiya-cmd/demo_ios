@@ -510,6 +510,7 @@ struct KidSheet: View {
                 PrimaryButton(title: model.order.busy ? "Placing order…" : "Confirm and invest", id: "kid-confirm",
                               enabled: model.order.kidAcknowledged && !model.order.busy) { model.confirmKid() }
                 LinkButton(title: "Cancel", id: "kid-cancel") { model.cancelKid() }
+                    .disabled(model.order.busy)
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)

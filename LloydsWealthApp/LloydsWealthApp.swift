@@ -95,7 +95,10 @@ final class WealthAppModel: ObservableObject {
         submit(challenge.order, acknowledging: challenge)
     }
 
-    func cancelKid() { order = OrderUIState() }
+    func cancelKid() {
+        guard !order.busy else { return }
+        order = OrderUIState()
+    }
 
     private func submit(_ request: OrderRequest, acknowledging challenge: KidChallenge?) {
         Task { @MainActor in
