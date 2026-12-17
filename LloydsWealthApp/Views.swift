@@ -456,6 +456,65 @@ struct ReviewOrderView: View {
                 .padding(16)
             }
         }
+        .overlay(alignment: .bottom) {
+            if let step = model.kid {
+                ZStack(alignment: .bottom) {
+                    Color.black.opacity(0.4).ignoresSafeArea()
+                    KidSheet(step: step)
+                }
+            }
+        }
+    }
+}
+
+/// "Before you invest" (UI-SPEC § KID sheet): CTL-WM-207 pre-trade KID disclosure for the order under review.
+struct KidSheet: View {
+    @EnvironmentObject var model: WealthAppModel
+    let step: KidStep
+
+    var body: some View {
+        let disclosure = step.disclosure
+        VStack(alignment: .leading, spacing: 14) {
+            Capsule().fill(LW.line).frame(width: 40, height: 5).frame(maxWidth: .infinity)
+            Text("Before you invest").font(.system(size: 22, weight: .bold)).foregroundStyle(LW.ink)
+            Text("Please read the Key Information Document for \(disclosure.fundName) before you place this order.")
+                .font(.system(size: 14)).foregroundStyle(LW.ink)
+            HStack(alignment: .top, spacing: 12) {
+                Text("📄").font(.system(size: 22))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(disclosure.documentTitle).font(.system(size: 14, weight: .bold)).foregroundStyle(LW.brand)
+                    Text("Version \(disclosure.kidVersion)").font(.system(size: 13)).foregroundStyle(LW.soft)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .background(LW.page, in: RoundedRectangle(cornerRadius: 12))
+            Text("Risk indicator \(disclosure.riskIndicator) of 7 · \(disclosure.costsSummary)")
+                .font(.system(size: 13)).foregroundStyle(LW.soft)
+            Button { model.kid?.acknowledged.toggle() } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: step.acknowledged ? "checkmark.square.fill" : "square")
+                        .font(.system(size: 22)).foregroundStyle(step.acknowledged ? LW.brand : LW.soft)
+                    Text("I have read the Key Information Document").font(.system(size: 15, weight: .semibold)).foregroundStyle(LW.ink)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("kid-acknowledge")
+            .accessibilityValue(step.acknowledged ? "checked" : "unchecked")
+            .accessibilityAddTraits(step.acknowledged ? .isSelected : [])
+            if step.tokenRejected {
+                Text("This document has been updated or has expired. Please review it again.")
+                    .font(.system(size: 14)).foregroundStyle(LW.red).accessibilityIdentifier("kid-error")
+            }
+            PrimaryButton(title: "Confirm and invest", id: "kid-confirm", enabled: step.acknowledged && !model.kidBusy) { model.confirmKid() }
+            LinkButton(title: "Cancel", id: "kid-cancel") { model.cancelKid() }.disabled(model.kidBusy)
+        }
+        .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
+        .background(Color.white, in: UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20))
+        .background(alignment: .bottom) { Color.white.frame(height: 40).offset(y: 40).ignoresSafeArea(edges: .bottom) }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("kid-sheet")
     }
 }
 
