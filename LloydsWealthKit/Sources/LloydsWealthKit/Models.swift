@@ -56,6 +56,24 @@ public struct OrderRequest: Codable, Equatable, Sendable {
     }
 }
 
+/// `disclosure` from a CTL-WM-207 `403 KID_ACKNOWLEDGEMENT_REQUIRED` / `DISCLOSURE_TOKEN_INVALID` answer.
+public struct KidDisclosure: Codable, Equatable, Sendable {
+    public let isin: String
+    public let fundName: String
+    public let kidVersion: String
+    public let kidUrl: String?
+    public let documentTitle: String
+    public let riskIndicator: Int
+    public let costsSummary: String
+    public let token: String
+    public let expiresInSeconds: Int?
+}
+
+public struct KidAcknowledgement: Codable, Equatable, Sendable {
+    public let kidVersion: String
+    public let disclosureToken: String
+}
+
 public struct Portfolio: Codable, Equatable, Sendable {
     public let client: Client
     public let totalWealthPence: Int

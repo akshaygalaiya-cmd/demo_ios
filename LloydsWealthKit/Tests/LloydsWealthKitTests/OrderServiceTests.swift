@@ -5,6 +5,8 @@ final class StubTransport: HTTPTransport, @unchecked Sendable {
     var status: Int
     var body: String
     var fail = false
+    /// Answers used in order before falling back to `status` / `body`.
+    var queue: [(status: Int, body: String)] = []
     private(set) var sent: [(method: String, url: URL, body: Data?)] = []
 
     init(status: Int, body: String) {
@@ -15,6 +17,10 @@ final class StubTransport: HTTPTransport, @unchecked Sendable {
     func send(method: String, url: URL, body: Data?) async throws -> HTTPResult {
         sent.append((method, url, body))
         if fail { throw URLError(.notConnectedToInternet) }
+        if !queue.isEmpty {
+            let next = queue.removeFirst()
+            return HTTPResult(status: next.status, body: Data(next.body.utf8))
+        }
         return HTTPResult(status: status, body: Data(self.body.utf8))
     }
 }

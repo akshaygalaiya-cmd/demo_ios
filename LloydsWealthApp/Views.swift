@@ -456,6 +456,68 @@ struct ReviewOrderView: View {
                 .padding(16)
             }
         }
+        .sheet(isPresented: Binding(get: { model.kid != nil }, set: { if !$0 { model.cancelKid() } })) {
+            if let sheet = model.kid {
+                KidSheetView(sheet: sheet)
+                    .presentationDetents([.medium, .large])
+                    .interactiveDismissDisabled(sheet.busy)
+            }
+        }
+    }
+}
+
+/// "Before you invest" (docs/UI-SPEC.md § KID sheet): CTL-WM-207 pre-trade KID disclosure.
+struct KidSheetView: View {
+    @EnvironmentObject var model: WealthAppModel
+    let sheet: KidSheetState
+
+    var body: some View {
+        let disclosure = sheet.step.disclosure
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Before you invest").font(.system(size: 22, weight: .bold)).foregroundStyle(LW.ink)
+                Text("Please read the Key Information Document for \(disclosure.fundName) before you place this order.")
+                    .font(.system(size: 15)).foregroundStyle(LW.ink)
+                HStack(alignment: .top, spacing: 12) {
+                    Text("📄").font(.system(size: 26))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(disclosure.documentTitle).font(.system(size: 15, weight: .bold)).foregroundStyle(LW.ink)
+                            .accessibilityIdentifier("kid-document")
+                        Text("Version \(disclosure.kidVersion)").font(.system(size: 13)).foregroundStyle(LW.soft)
+                            .accessibilityIdentifier("kid-version")
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(LW.page, in: RoundedRectangle(cornerRadius: 12))
+                Text("Risk indicator \(disclosure.riskIndicator) of 7 · \(disclosure.costsSummary)")
+                    .font(.system(size: 13)).foregroundStyle(LW.soft)
+                Button { model.kid?.acknowledged.toggle() } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: sheet.acknowledged ? "checkmark.square.fill" : "square")
+                            .font(.system(size: 22)).foregroundStyle(LW.brand)
+                        Text("I have read the Key Information Document").font(.system(size: 15, weight: .semibold)).foregroundStyle(LW.ink)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                    }
+                }
+                .disabled(sheet.busy)
+                .accessibilityIdentifier("kid-acknowledge")
+                .accessibilityValue(sheet.acknowledged ? "checked" : "unchecked")
+                .accessibilityAddTraits(sheet.acknowledged ? .isSelected : [])
+                if sheet.showsRefreshedError {
+                    Text(KidSheetState.refreshedMessage).font(.system(size: 14)).foregroundStyle(LW.red)
+                        .accessibilityIdentifier("kid-error")
+                }
+                PrimaryButton(title: sheet.busy ? "Placing order…" : "Confirm and invest", id: "kid-confirm", enabled: sheet.canConfirm) { model.confirmKid() }
+                LinkButton(title: "Cancel", id: "kid-cancel") { model.cancelKid() }
+                    .disabled(sheet.busy)
+            }
+            .padding(20)
+        }
+        .background(Color.white)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("kid-sheet")
     }
 }
 
