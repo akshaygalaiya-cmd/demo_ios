@@ -39,6 +39,14 @@ struct OrderUIState: Equatable {
     var incident: String?
 }
 
+/// "Before you invest" KID step (CTL-WM-207). Holds the disclosure issued for this order only.
+struct KidSheetState: Equatable {
+    var prompt: KidDisclosurePrompt
+    var acknowledged = false
+    var busy = false
+    var expired = false
+}
+
 @MainActor
 final class WealthAppModel: ObservableObject {
     @Published var portfolio: Portfolio?
@@ -48,6 +56,7 @@ final class WealthAppModel: ObservableObject {
     @Published var tab: WealthTab = .home
     @Published var route: WealthRoute = .tabs
     @Published var order = OrderUIState()
+    @Published var kid: KidSheetState?
     @Published var placed: PlacedOrder?
     @Published var toast: String?
 
@@ -74,9 +83,9 @@ final class WealthAppModel: ObservableObject {
     }
 
     func logOn() { loggedOn = true; tab = .home }
-    func logOff() { loggedOn = false; tab = .home; route = .tabs }
-    func review() { order = OrderUIState(); route = .review }
-    func closeReview() { order = OrderUIState(); route = .tabs }
+    func logOff() { loggedOn = false; tab = .home; route = .tabs; kid = nil }
+    func review() { order = OrderUIState(); kid = nil; route = .review }
+    func closeReview() { order = OrderUIState(); kid = nil; route = .tabs }
     func dismissError() { order = OrderUIState() }
     func done() { route = .tabs; tab = .home }
 
@@ -88,23 +97,55 @@ final class WealthAppModel: ObservableObject {
                 placed = try await service.placeOrder(request)
                 order = OrderUIState()
                 route = .placed
-            } catch let error as OrderError {
-                switch error {
-                case .invalid(_, _, let message):
-                    order = OrderUIState(invalid: message)
-                case .unavailable:
-                    order = OrderUIState()
-                    show("No connection. Try again.")
-                case .rejected:
-                    order = OrderUIState(error: error)
-                    let device = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"].map { "\($0) (Simulator)" } ?? UIDevice.current.model
-                    let outcome = await reporter.report(error, order: request, device: device, osVersion: "iOS \(UIDevice.current.systemVersion)")
-                    if case .delivered(_, let reference) = outcome, !reference.isEmpty { order.incident = reference }
-                }
             } catch {
-                order = OrderUIState()
-                show("No connection. Try again.")
+                await handle(error, request: request)
             }
+        }
+    }
+
+    /// "Confirm and invest": resubmits the identical order with this disclosure's kidVersion and token.
+    func confirmKid() {
+        guard let sheet = kid, sheet.acknowledged, !sheet.busy else { return }
+        kid?.busy = true
+        Task { @MainActor in
+            do {
+                placed = try await service.placeOrder(acknowledging: sheet.prompt)
+                kid = nil
+                order = OrderUIState()
+                route = .placed
+            } catch {
+                await handle(error, request: sheet.prompt.order)
+            }
+        }
+    }
+
+    /// Closes the KID step without placing anything; Review order stays as it was.
+    func cancelKid() { kid = nil }
+
+    private func handle(_ error: Error, request: OrderRequest) async {
+        guard let error = error as? OrderError else {
+            kid = nil
+            order = OrderUIState()
+            show("No connection. Try again.")
+            return
+        }
+        switch error {
+        case .disclosureRequired(let code, _, let prompt):
+            order = OrderUIState()
+            kid = KidSheetState(prompt: prompt, expired: code == OrderError.disclosureTokenInvalid)
+        case .invalid(_, _, let message):
+            kid = nil
+            order = OrderUIState(invalid: message)
+        case .unavailable:
+            kid = nil
+            order = OrderUIState()
+            show("No connection. Try again.")
+        case .rejected:
+            kid = nil
+            order = OrderUIState(error: error)
+            let device = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"].map { "\($0) (Simulator)" } ?? UIDevice.current.model
+            let outcome = await reporter.report(error, order: request, device: device, osVersion: "iOS \(UIDevice.current.systemVersion)")
+            if case .delivered(_, let reference) = outcome, !reference.isEmpty { order.incident = reference }
         }
     }
 
