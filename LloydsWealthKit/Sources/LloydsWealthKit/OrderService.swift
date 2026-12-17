@@ -37,6 +37,8 @@ public enum OrderError: Error, Equatable, Sendable {
     case invalid(status: Int, backendCode: String, message: String)
     /// Any other backend rejection with a request ID: a platform failure, shown on the red card and reported.
     case rejected(status: Int, backendCode: String, backendRequestId: String)
+    /// 403 KID_ACKNOWLEDGEMENT_REQUIRED / DISCLOSURE_TOKEN_INVALID (CTL-WM-207): show the KID sheet, never reported.
+    case disclosureRequired(KidChallenge)
     /// Connectivity: stays local.
     case unavailable
 
@@ -45,6 +47,7 @@ public enum OrderError: Error, Equatable, Sendable {
     public var backendCode: String {
         switch self {
         case .invalid(_, let code, _), .rejected(_, let code, _): return code
+        case .disclosureRequired(let challenge): return challenge.tokenInvalid ? OrderService.disclosureTokenInvalid : OrderService.kidAcknowledgementRequired
         case .unavailable: return ""
         }
     }
@@ -57,6 +60,7 @@ public enum OrderError: Error, Equatable, Sendable {
     public var status: Int {
         switch self {
         case .invalid(let status, _, _), .rejected(let status, _, _): return status
+        case .disclosureRequired: return 403
         case .unavailable: return 0
         }
     }
@@ -72,6 +76,8 @@ public enum OrderError: Error, Equatable, Sendable {
 /// Client of the shared Lloyds Wealth orders API (akshaygalaiya-cmd/demo_web_app backend).
 public struct OrderService: Sendable {
     public static let channel = "lloyds-wealth-ios"
+    public static let kidAcknowledgementRequired = "KID_ACKNOWLEDGEMENT_REQUIRED"
+    public static let disclosureTokenInvalid = "DISCLOSURE_TOKEN_INVALID"
     public let baseURL: URL
     public let transport: HTTPTransport
 
@@ -92,14 +98,18 @@ public struct OrderService: Sendable {
     }
 
     /// Places a BUY order; returns the accepted order or throws `OrderError`.
-    public func placeOrder(_ order: OrderRequest) async throws -> PlacedOrder {
-        let payload: [String: Any] = [
+    /// `kidAcknowledgement` is sent only when `challenge` was issued for this exact order (account, ISIN, amount).
+    public func placeOrder(_ order: OrderRequest, acknowledging challenge: KidChallenge? = nil) async throws -> PlacedOrder {
+        var payload: [String: Any] = [
             "accountId": order.accountId,
             "isin": order.isin,
             "side": "BUY",
             "amountPence": order.amountPence,
             "channel": Self.channel,
         ]
+        if let challenge, challenge.order == order, challenge.disclosure.isin == order.isin {
+            payload["kidAcknowledgement"] = ["kidVersion": challenge.disclosure.kidVersion, "disclosureToken": challenge.disclosure.token]
+        }
         let result: HTTPResult
         do {
             let body = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
@@ -114,10 +124,14 @@ public struct OrderService: Sendable {
             let requestId: String?
             let error: String?
             let order: PlacedOrder?
+            let disclosure: KidDisclosure?
         }
         let envelope = (try? JSONDecoder().decode(Envelope.self, from: result.body))
         if result.status == 201, envelope?.success == true, let placed = envelope?.order { return placed }
         let code = envelope?.code ?? ""
+        if result.status == 403, [Self.kidAcknowledgementRequired, Self.disclosureTokenInvalid].contains(code), let disclosure = envelope?.disclosure {
+            throw OrderError.disclosureRequired(KidChallenge(order: order, disclosure: disclosure, tokenInvalid: code == Self.disclosureTokenInvalid))
+        }
         if result.status == 400 || result.status == 422 {
             throw OrderError.invalid(status: result.status, backendCode: code, message: envelope?.error ?? "")
         }

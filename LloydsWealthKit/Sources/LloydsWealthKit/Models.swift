@@ -56,6 +56,41 @@ public struct OrderRequest: Codable, Equatable, Sendable {
     }
 }
 
+/// CTL-WM-207 pre-trade KID disclosure returned with `403 KID_ACKNOWLEDGEMENT_REQUIRED` / `DISCLOSURE_TOKEN_INVALID`.
+public struct KidDisclosure: Codable, Equatable, Sendable {
+    public let isin: String
+    public let fundName: String
+    public let kidVersion: String
+    public let documentTitle: String
+    public let riskIndicator: Int
+    public let costsSummary: String
+    public let token: String
+
+    public init(isin: String, fundName: String, kidVersion: String, documentTitle: String, riskIndicator: Int, costsSummary: String, token: String) {
+        self.isin = isin
+        self.fundName = fundName
+        self.kidVersion = kidVersion
+        self.documentTitle = documentTitle
+        self.riskIndicator = riskIndicator
+        self.costsSummary = costsSummary
+        self.token = token
+    }
+}
+
+/// A disclosure bound to the exact order it was issued for; the only way to acknowledge a KID.
+public struct KidChallenge: Equatable, Sendable {
+    public let order: OrderRequest
+    public let disclosure: KidDisclosure
+    /// `true` when the previous acknowledgement was refused with `DISCLOSURE_TOKEN_INVALID`.
+    public let tokenInvalid: Bool
+
+    public init(order: OrderRequest, disclosure: KidDisclosure, tokenInvalid: Bool) {
+        self.order = order
+        self.disclosure = disclosure
+        self.tokenInvalid = tokenInvalid
+    }
+}
+
 public struct Portfolio: Codable, Equatable, Sendable {
     public let client: Client
     public let totalWealthPence: Int

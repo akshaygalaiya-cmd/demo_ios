@@ -456,6 +456,68 @@ struct ReviewOrderView: View {
                 .padding(16)
             }
         }
+        .overlay {
+            if let challenge = model.order.kid {
+                KidSheet(challenge: challenge)
+            }
+        }
+    }
+}
+
+/// "Before you invest" sheet (UI-SPEC § KID sheet) for CTL-WM-207 pre-trade KID disclosure.
+struct KidSheet: View {
+    @EnvironmentObject var model: WealthAppModel
+    let challenge: KidChallenge
+
+    var body: some View {
+        let disclosure = challenge.disclosure
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.4).ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 14) {
+                Capsule().fill(LW.line).frame(width: 40, height: 5).frame(maxWidth: .infinity)
+                Text("Before you invest").font(.system(size: 20, weight: .bold)).foregroundStyle(LW.ink)
+                Text("Please read the Key Information Document for \(disclosure.fundName) before you place this order.")
+                    .font(.system(size: 14)).foregroundStyle(LW.ink).fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .top, spacing: 12) {
+                    Text("📄").font(.system(size: 24))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(disclosure.documentTitle).font(.system(size: 14, weight: .bold)).foregroundStyle(LW.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("Version \(disclosure.kidVersion)").font(.system(size: 13)).foregroundStyle(LW.soft)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(LW.page, in: RoundedRectangle(cornerRadius: 12))
+                Text("Risk indicator \(disclosure.riskIndicator) of 7 · \(disclosure.costsSummary)")
+                    .font(.system(size: 13)).foregroundStyle(LW.soft).fixedSize(horizontal: false, vertical: true)
+                Button { model.order.kidAcknowledged.toggle() } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: model.order.kidAcknowledged ? "checkmark.square.fill" : "square")
+                            .font(.system(size: 22)).foregroundStyle(LW.brand)
+                        Text("I have read the Key Information Document").font(.system(size: 15, weight: .semibold)).foregroundStyle(LW.ink)
+                        Spacer()
+                    }
+                }
+                .accessibilityIdentifier("kid-acknowledge")
+                .accessibilityValue(model.order.kidAcknowledged ? "checked" : "unchecked")
+                .accessibilityAddTraits(model.order.kidAcknowledged ? .isSelected : [])
+                if challenge.tokenInvalid {
+                    Text("This document has been updated or has expired. Please review it again.")
+                        .font(.system(size: 14)).foregroundStyle(LW.red).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("kid-error")
+                }
+                PrimaryButton(title: model.order.busy ? "Placing order…" : "Confirm and invest", id: "kid-confirm",
+                              enabled: model.order.kidAcknowledged && !model.order.busy) { model.confirmKid() }
+                LinkButton(title: "Cancel", id: "kid-cancel") { model.cancelKid() }
+                    .disabled(model.order.busy)
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20).fill(Color.white).ignoresSafeArea(edges: .bottom) }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("kid-sheet")
+        }
     }
 }
 
