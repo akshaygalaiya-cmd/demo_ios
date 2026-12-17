@@ -56,6 +56,64 @@ public struct OrderRequest: Codable, Equatable, Sendable {
     }
 }
 
+/// `disclosure` from a 403 KID_ACKNOWLEDGEMENT_REQUIRED / DISCLOSURE_TOKEN_INVALID (CTL-WM-207, orders API 26.12).
+public struct KidDisclosure: Codable, Equatable, Sendable {
+    public let isin: String
+    public let fundName: String
+    public let kidVersion: String
+    public let documentTitle: String
+    public let riskIndicator: Int
+    public let costsSummary: String
+    public let token: String
+
+    public init(isin: String, fundName: String, kidVersion: String, documentTitle: String, riskIndicator: Int, costsSummary: String, token: String) {
+        self.isin = isin
+        self.fundName = fundName
+        self.kidVersion = kidVersion
+        self.documentTitle = documentTitle
+        self.riskIndicator = riskIndicator
+        self.costsSummary = costsSummary
+        self.token = token
+    }
+}
+
+public struct KidAcknowledgement: Codable, Equatable, Sendable {
+    public let kidVersion: String
+    public let disclosureToken: String
+}
+
+/// A disclosure paired with the exact order it was issued for, so its token can only ever be sent with that order.
+public struct KidPrompt: Equatable, Sendable {
+    public let order: OrderRequest
+    public let disclosure: KidDisclosure
+
+    public var acknowledgement: KidAcknowledgement {
+        KidAcknowledgement(kidVersion: disclosure.kidVersion, disclosureToken: disclosure.token)
+    }
+}
+
+/// State of the "Before you invest" sheet.
+public struct KidStep: Equatable, Sendable {
+    public private(set) var prompt: KidPrompt
+    public var acknowledged = false
+    public var busy = false
+    /// The previous disclosure was refused (DISCLOSURE_TOKEN_INVALID); the sheet now shows the fresh one.
+    public private(set) var reissued = false
+
+    public init(prompt: KidPrompt) {
+        self.prompt = prompt
+    }
+
+    public var canConfirm: Bool { acknowledged && !busy }
+
+    public mutating func reissue(_ fresh: KidPrompt) {
+        prompt = fresh
+        acknowledged = false
+        busy = false
+        reissued = true
+    }
+}
+
 public struct Portfolio: Codable, Equatable, Sendable {
     public let client: Client
     public let totalWealthPence: Int
