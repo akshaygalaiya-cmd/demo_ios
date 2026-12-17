@@ -95,3 +95,14 @@ public enum Money {
         (Double(amountPence) / pricePence * 100).rounded(.down) / 100
     }
 }
+
+/// `disclosure` from a 403 KID_ACKNOWLEDGEMENT_REQUIRED / DISCLOSURE_TOKEN_INVALID (CTL-WM-207, orders API 26.12).
+public struct KidDisclosure: Codable, Equatable, Sendable {
+    public let isin: String
+    public let fundName: String
+    public let kidVersion: String
+    public let documentTitle: String
+    public let riskIndicator: Int
+    public let costsSummary: String
+    public let token: String
+}
