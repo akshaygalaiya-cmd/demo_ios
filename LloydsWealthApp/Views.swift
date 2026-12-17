@@ -459,7 +459,7 @@ struct ReviewOrderView: View {
         .sheet(isPresented: Binding(get: { model.kid != nil }, set: { if !$0 { model.cancelKid() } })) {
             if let sheet = model.kid {
                 KidSheetView(sheet: sheet)
-                    .presentationDetents([.large])
+                    .presentationDetents([.medium, .large])
                     .interactiveDismissDisabled(sheet.busy)
             }
         }
