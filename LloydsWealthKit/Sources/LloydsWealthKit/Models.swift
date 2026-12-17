@@ -56,6 +56,31 @@ public struct OrderRequest: Codable, Equatable, Sendable {
     }
 }
 
+/// `disclosure` from a 403 `KID_ACKNOWLEDGEMENT_REQUIRED` / `DISCLOSURE_TOKEN_INVALID` (CTL-WM-207).
+public struct KidDisclosure: Codable, Equatable, Sendable {
+    public let isin: String
+    public let fundName: String
+    public let kidVersion: String
+    public let kidUrl: String?
+    public let documentTitle: String
+    public let riskIndicator: Int
+    public let costsSummary: String
+    public let token: String
+    public let expiresInSeconds: Int?
+}
+
+/// A KID disclosure together with the order it was issued for. Only `OrderService` creates one, from the
+/// orders API response to that order, so a disclosure token can only ever be sent with the identical order.
+public struct KidDisclosurePrompt: Equatable, Sendable {
+    public let order: OrderRequest
+    public let disclosure: KidDisclosure
+
+    init(order: OrderRequest, disclosure: KidDisclosure) {
+        self.order = order
+        self.disclosure = disclosure
+    }
+}
+
 public struct Portfolio: Codable, Equatable, Sendable {
     public let client: Client
     public let totalWealthPence: Int
