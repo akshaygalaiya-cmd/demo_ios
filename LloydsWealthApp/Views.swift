@@ -508,7 +508,7 @@ struct KidSheet: View {
                     .font(.system(size: 14)).foregroundStyle(LW.red).accessibilityIdentifier("kid-error")
             }
             PrimaryButton(title: "Confirm and invest", id: "kid-confirm", enabled: step.acknowledged && !model.kidBusy) { model.confirmKid() }
-            LinkButton(title: "Cancel", id: "kid-cancel") { model.cancelKid() }
+            LinkButton(title: "Cancel", id: "kid-cancel") { model.cancelKid() }.disabled(model.kidBusy)
         }
         .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
         .background(Color.white, in: UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20))

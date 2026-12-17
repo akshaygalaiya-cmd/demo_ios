@@ -79,7 +79,7 @@ final class WealthAppModel: ObservableObject {
     func logOff() { loggedOn = false; tab = .home; route = .tabs }
     func review() { order = OrderUIState(); kid = nil; route = .review }
     func closeReview() { order = OrderUIState(); kid = nil; route = .tabs }
-    func cancelKid() { kid = nil; kidBusy = false }
+    func cancelKid() { guard !kidBusy else { return }; kid = nil }
     func dismissError() { order = OrderUIState() }
     func done() { route = .tabs; tab = .home }
 
