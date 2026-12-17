@@ -37,6 +37,9 @@ struct OrderUIState: Equatable {
     var error: OrderError?
     var invalid: String?
     var incident: String?
+    /// "Before you invest" sheet for the order the 403 disclosure was issued for.
+    var kid: KidChallenge?
+    var kidAcknowledged = false
 }
 
 @MainActor
@@ -83,17 +86,31 @@ final class WealthAppModel: ObservableObject {
     func confirm() {
         guard let request = portfolio?.readyToInvest else { return }
         order = OrderUIState(busy: true)
+        submit(request, acknowledging: nil)
+    }
+
+    func confirmKid() {
+        guard let challenge = order.kid, order.kidAcknowledged, !order.busy else { return }
+        order.busy = true
+        submit(challenge.order, acknowledging: challenge)
+    }
+
+    func cancelKid() { order = OrderUIState() }
+
+    private func submit(_ request: OrderRequest, acknowledging challenge: KidChallenge?) {
         Task { @MainActor in
             do {
-                placed = try await service.placeOrder(request)
+                placed = try await service.placeOrder(request, acknowledging: challenge)
                 order = OrderUIState()
                 route = .placed
             } catch let error as OrderError {
                 switch error {
+                case .disclosureRequired(let fresh):
+                    order = OrderUIState(kid: fresh)
                 case .invalid(_, _, let message):
                     order = OrderUIState(invalid: message)
                 case .unavailable:
-                    order = OrderUIState()
+                    order.busy = false
                     show("No connection. Try again.")
                 case .rejected:
                     order = OrderUIState(error: error)
@@ -102,7 +119,7 @@ final class WealthAppModel: ObservableObject {
                     if case .delivered(_, let reference) = outcome, !reference.isEmpty { order.incident = reference }
                 }
             } catch {
-                order = OrderUIState()
+                order.busy = false
                 show("No connection. Try again.")
             }
         }
