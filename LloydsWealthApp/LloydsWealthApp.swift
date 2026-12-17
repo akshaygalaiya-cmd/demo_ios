@@ -49,6 +49,8 @@ final class WealthAppModel: ObservableObject {
     @Published var route: WealthRoute = .tabs
     @Published var order = OrderUIState()
     @Published var placed: PlacedOrder?
+    /// "Before you invest" sheet for a CTL-WM-207 KID step (LWM-ORD-4031 remediation).
+    @Published var kid: KidSheetState?
     @Published var toast: String?
 
     let service: OrderService
@@ -75,8 +77,9 @@ final class WealthAppModel: ObservableObject {
 
     func logOn() { loggedOn = true; tab = .home }
     func logOff() { loggedOn = false; tab = .home; route = .tabs }
-    func review() { order = OrderUIState(); route = .review }
-    func closeReview() { order = OrderUIState(); route = .tabs }
+    func review() { order = OrderUIState(); kid = nil; route = .review }
+    func closeReview() { order = OrderUIState(); kid = nil; route = .tabs }
+    func cancelKid() { kid = nil }
     func dismissError() { order = OrderUIState() }
     func done() { route = .tabs; tab = .home }
 
@@ -84,27 +87,50 @@ final class WealthAppModel: ObservableObject {
         guard let request = portfolio?.readyToInvest else { return }
         order = OrderUIState(busy: true)
         Task { @MainActor in
-            do {
-                placed = try await service.placeOrder(request)
+            await submit(request) { try await self.service.placeOrder(request) }
+        }
+    }
+
+    /// "Confirm and invest": resubmits the identical order with the acknowledgement for this sheet's token only.
+    func confirmKid() {
+        guard var sheet = kid, sheet.canConfirm else { return }
+        sheet.busy = true
+        kid = sheet
+        let step = sheet.step
+        Task { @MainActor in
+            await submit(step.order) { try await self.service.placeOrder(acknowledging: step) }
+        }
+    }
+
+    private func submit(_ request: OrderRequest, _ place: () async throws -> PlacedOrder) async {
+        do {
+            placed = try await place()
+            order = OrderUIState()
+            kid = nil
+            route = .placed
+        } catch let error as OrderError {
+            switch error {
+            case .disclosureRequired(let step):
                 order = OrderUIState()
-                route = .placed
-            } catch let error as OrderError {
-                switch error {
-                case .invalid(_, _, let message):
-                    order = OrderUIState(invalid: message)
-                case .unavailable:
-                    order = OrderUIState()
-                    show("No connection. Try again.")
-                case .rejected:
-                    order = OrderUIState(error: error)
-                    let device = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"].map { "\($0) (Simulator)" } ?? UIDevice.current.model
-                    let outcome = await reporter.report(error, order: request, device: device, osVersion: "iOS \(UIDevice.current.systemVersion)")
-                    if case .delivered(_, let reference) = outcome, !reference.isEmpty { order.incident = reference }
-                }
-            } catch {
+                if kid != nil { kid?.refresh(with: step) } else { kid = KidSheetState(step: step) }
+            case .invalid(_, _, let message):
+                kid = nil
+                order = OrderUIState(invalid: message)
+            case .unavailable:
                 order = OrderUIState()
+                kid?.busy = false
                 show("No connection. Try again.")
+            case .rejected:
+                kid = nil
+                order = OrderUIState(error: error)
+                let device = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"].map { "\($0) (Simulator)" } ?? UIDevice.current.model
+                let outcome = await reporter.report(error, order: request, device: device, osVersion: "iOS \(UIDevice.current.systemVersion)")
+                if case .delivered(_, let reference) = outcome, !reference.isEmpty { order.incident = reference }
             }
+        } catch {
+            order = OrderUIState()
+            kid?.busy = false
+            show("No connection. Try again.")
         }
     }
 
