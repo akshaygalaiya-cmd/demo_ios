@@ -49,6 +49,7 @@ final class WealthAppModel: ObservableObject {
     @Published var route: WealthRoute = .tabs
     @Published var order = OrderUIState()
     @Published var placed: PlacedOrder?
+    @Published var kid: KidStep?
     @Published var toast: String?
 
     let service: OrderService
@@ -75,8 +76,9 @@ final class WealthAppModel: ObservableObject {
 
     func logOn() { loggedOn = true; tab = .home }
     func logOff() { loggedOn = false; tab = .home; route = .tabs }
-    func review() { order = OrderUIState(); route = .review }
-    func closeReview() { order = OrderUIState(); route = .tabs }
+    func review() { order = OrderUIState(); kid = nil; route = .review }
+    func closeReview() { order = OrderUIState(); kid = nil; route = .tabs }
+    func cancelKid() { kid = nil }
     func dismissError() { order = OrderUIState() }
     func done() { route = .tabs; tab = .home }
 
@@ -85,26 +87,63 @@ final class WealthAppModel: ObservableObject {
         order = OrderUIState(busy: true)
         Task { @MainActor in
             do {
-                placed = try await service.placeOrder(request)
-                order = OrderUIState()
-                route = .placed
-            } catch let error as OrderError {
-                switch error {
-                case .invalid(_, _, let message):
-                    order = OrderUIState(invalid: message)
-                case .unavailable:
-                    order = OrderUIState()
-                    show("No connection. Try again.")
-                case .rejected:
-                    order = OrderUIState(error: error)
-                    let device = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"].map { "\($0) (Simulator)" } ?? UIDevice.current.model
-                    let outcome = await reporter.report(error, order: request, device: device, osVersion: "iOS \(UIDevice.current.systemVersion)")
-                    if case .delivered(_, let reference) = outcome, !reference.isEmpty { order.incident = reference }
-                }
+                complete(try await service.placeOrder(request))
             } catch {
-                order = OrderUIState()
-                show("No connection. Try again.")
+                await handle(error, order: request)
             }
+        }
+    }
+
+    /// "Confirm and invest": resubmits the identical order with this disclosure's token only.
+    func confirmKid() {
+        guard var step = kid, step.canConfirm else { return }
+        step.busy = true
+        kid = step
+        Task { @MainActor in
+            do {
+                complete(try await service.confirmKid(step.prompt))
+            } catch {
+                await handle(error, order: step.prompt.order)
+            }
+        }
+    }
+
+    private func complete(_ result: PlacedOrder) {
+        placed = result
+        kid = nil
+        order = OrderUIState()
+        route = .placed
+    }
+
+    private func handle(_ error: Error, order request: OrderRequest) async {
+        guard let error = error as? OrderError else {
+            order = OrderUIState()
+            kid?.busy = false
+            show("No connection. Try again.")
+            return
+        }
+        switch error {
+        case .kidRequired(let code, let prompt):
+            order = OrderUIState()
+            if code == OrderError.disclosureTokenInvalid, var step = kid {
+                step.reissue(prompt)
+                kid = step
+            } else {
+                kid = KidStep(prompt: prompt)
+            }
+        case .invalid(_, _, let message):
+            kid = nil
+            order = OrderUIState(invalid: message)
+        case .unavailable:
+            order = OrderUIState()
+            kid?.busy = false
+            show("No connection. Try again.")
+        case .rejected:
+            kid = nil
+            order = OrderUIState(error: error)
+            let device = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"].map { "\($0) (Simulator)" } ?? UIDevice.current.model
+            let outcome = await reporter.report(error, order: request, device: device, osVersion: "iOS \(UIDevice.current.systemVersion)")
+            if case .delivered(_, let reference) = outcome, !reference.isEmpty { order.incident = reference }
         }
     }
 
