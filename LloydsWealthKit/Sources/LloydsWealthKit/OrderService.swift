@@ -37,14 +37,18 @@ public enum OrderError: Error, Equatable, Sendable {
     case invalid(status: Int, backendCode: String, message: String)
     /// Any other backend rejection with a request ID: a platform failure, shown on the red card and reported.
     case rejected(status: Int, backendCode: String, backendRequestId: String)
+    /// 403 `KID_ACKNOWLEDGEMENT_REQUIRED` / `DISCLOSURE_TOKEN_INVALID` (CTL-WM-207): show the KID sheet, never reported.
+    case kidRequired(backendCode: String, challenge: KidChallenge)
     /// Connectivity: stays local.
     case unavailable
 
     public static let clientCode = "LWM-ORD-4031"
+    public static let kidRequiredCode = "KID_ACKNOWLEDGEMENT_REQUIRED"
+    public static let disclosureInvalidCode = "DISCLOSURE_TOKEN_INVALID"
 
     public var backendCode: String {
         switch self {
-        case .invalid(_, let code, _), .rejected(_, let code, _): return code
+        case .invalid(_, let code, _), .rejected(_, let code, _), .kidRequired(let code, _): return code
         case .unavailable: return ""
         }
     }
@@ -57,6 +61,7 @@ public enum OrderError: Error, Equatable, Sendable {
     public var status: Int {
         switch self {
         case .invalid(let status, _, _), .rejected(let status, _, _): return status
+        case .kidRequired: return 403
         case .unavailable: return 0
         }
     }
@@ -92,14 +97,21 @@ public struct OrderService: Sendable {
     }
 
     /// Places a BUY order; returns the accepted order or throws `OrderError`.
-    public func placeOrder(_ order: OrderRequest) async throws -> PlacedOrder {
-        let payload: [String: Any] = [
+    /// `acknowledging` attaches `kidAcknowledgement` only when the challenge was issued for this exact order.
+    public func placeOrder(_ order: OrderRequest, acknowledging challenge: KidChallenge? = nil) async throws -> PlacedOrder {
+        var payload: [String: Any] = [
             "accountId": order.accountId,
             "isin": order.isin,
             "side": "BUY",
             "amountPence": order.amountPence,
             "channel": Self.channel,
         ]
+        if let challenge, challenge.covers(order) {
+            payload["kidAcknowledgement"] = [
+                "kidVersion": challenge.disclosure.kidVersion,
+                "disclosureToken": challenge.disclosure.token,
+            ]
+        }
         let result: HTTPResult
         do {
             let body = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
@@ -114,10 +126,15 @@ public struct OrderService: Sendable {
             let requestId: String?
             let error: String?
             let order: PlacedOrder?
+            let disclosure: KidDisclosure?
         }
         let envelope = (try? JSONDecoder().decode(Envelope.self, from: result.body))
         if result.status == 201, envelope?.success == true, let placed = envelope?.order { return placed }
         let code = envelope?.code ?? ""
+        if result.status == 403, [OrderError.kidRequiredCode, OrderError.disclosureInvalidCode].contains(code),
+           let disclosure = envelope?.disclosure, disclosure.isin == order.isin {
+            throw OrderError.kidRequired(backendCode: code, challenge: KidChallenge(order: order, disclosure: disclosure))
+        }
         if result.status == 400 || result.status == 422 {
             throw OrderError.invalid(status: result.status, backendCode: code, message: envelope?.error ?? "")
         }

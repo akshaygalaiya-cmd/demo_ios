@@ -56,6 +56,66 @@ public struct OrderRequest: Codable, Equatable, Sendable {
     }
 }
 
+/// CTL-WM-207 pre-trade KID disclosure returned with `403 KID_ACKNOWLEDGEMENT_REQUIRED` / `DISCLOSURE_TOKEN_INVALID`.
+public struct KidDisclosure: Codable, Equatable, Sendable {
+    public let isin: String
+    public let fundName: String
+    public let kidVersion: String
+    public let documentTitle: String
+    public let riskIndicator: Int
+    public let costsSummary: String
+    public let token: String
+
+    public init(isin: String, fundName: String, kidVersion: String, documentTitle: String, riskIndicator: Int, costsSummary: String, token: String) {
+        self.isin = isin
+        self.fundName = fundName
+        self.kidVersion = kidVersion
+        self.documentTitle = documentTitle
+        self.riskIndicator = riskIndicator
+        self.costsSummary = costsSummary
+        self.token = token
+    }
+}
+
+/// A disclosure together with the exact order it was issued for; its token is only ever sent with that order.
+public struct KidChallenge: Equatable, Sendable {
+    public let order: OrderRequest
+    public let disclosure: KidDisclosure
+
+    public init(order: OrderRequest, disclosure: KidDisclosure) {
+        self.order = order
+        self.disclosure = disclosure
+    }
+
+    public func covers(_ candidate: OrderRequest) -> Bool {
+        candidate == order && disclosure.isin == candidate.isin
+    }
+}
+
+/// State of the "Before you invest" sheet (demo_web_app docs/UI-SPEC.md § KID sheet).
+public struct KidSheetState: Equatable, Sendable {
+    public static let invalidMessage = "This document has been updated or has expired. Please review it again."
+
+    public private(set) var challenge: KidChallenge
+    public var acknowledged = false
+    public private(set) var showsInvalid = false
+    public var busy = false
+
+    public init(challenge: KidChallenge) {
+        self.challenge = challenge
+    }
+
+    public var canConfirm: Bool { acknowledged && !busy }
+
+    /// `DISCLOSURE_TOKEN_INVALID`: swap in the fresh disclosure, untick, show the inline error.
+    public mutating func refresh(with fresh: KidChallenge, invalid: Bool) {
+        challenge = fresh
+        acknowledged = false
+        showsInvalid = invalid
+        busy = false
+    }
+}
+
 public struct Portfolio: Codable, Equatable, Sendable {
     public let client: Client
     public let totalWealthPence: Int
