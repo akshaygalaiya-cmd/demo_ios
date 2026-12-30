@@ -456,6 +456,75 @@ struct ReviewOrderView: View {
                 .padding(16)
             }
         }
+        .sheet(isPresented: Binding(get: { model.kid != nil }, set: { if !$0 { model.cancelKid() } })) {
+            KidSheetView()
+                .presentationDetents([.fraction(0.78), .large])
+                .presentationDragIndicator(.visible)
+                .interactiveDismissDisabled(model.kid?.busy == true)
+        }
+    }
+}
+
+/// "Before you invest" (CTL-WM-207 pre-trade KID disclosure), demo_web_app docs/UI-SPEC.md § KID sheet.
+struct KidSheetView: View {
+    @EnvironmentObject var model: WealthAppModel
+
+    var body: some View {
+        if let sheet = model.kid {
+            let disclosure = sheet.challenge.disclosure
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Before you invest").font(.system(size: 22, weight: .bold)).foregroundStyle(LW.ink)
+                    Text("Please read the Key Information Document for \(disclosure.fundName) before you place this order.")
+                        .font(.system(size: 15)).foregroundStyle(LW.ink)
+                    HStack(alignment: .top, spacing: 12) {
+                        Text("📄").font(.system(size: 24))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(disclosure.documentTitle).font(.system(size: 15, weight: .bold)).foregroundStyle(LW.ink)
+                            Text("Version \(disclosure.kidVersion)").font(.system(size: 13)).foregroundStyle(LW.soft)
+                        }
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(LW.page, in: RoundedRectangle(cornerRadius: 12))
+                    Text("Risk indicator \(disclosure.riskIndicator) of 7 · \(disclosure.costsSummary)")
+                        .font(.system(size: 13)).foregroundStyle(LW.soft)
+                    Toggle("I have read the Key Information Document", isOn: Binding(get: { model.kid?.acknowledged ?? false }, set: { model.kid?.acknowledged = $0 }))
+                        .toggleStyle(CheckboxToggleStyle())
+                        .disabled(sheet.busy)
+                        .accessibilityIdentifier("kid-acknowledge")
+                    if sheet.showsInvalid {
+                        Text(KidSheetState.invalidMessage).font(.system(size: 14)).foregroundStyle(LW.red)
+                            .accessibilityIdentifier("kid-error")
+                    }
+                    PrimaryButton(title: sheet.busy ? "Placing order…" : "Confirm and invest", id: "kid-confirm", enabled: sheet.canConfirm) { model.confirmKid() }
+                    Button { model.cancelKid() } label: {
+                        Text("Cancel").font(.system(size: 16, weight: .bold)).foregroundStyle(LW.brand.opacity(sheet.busy ? 0.5 : 1)).frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .disabled(sheet.busy)
+                    .accessibilityIdentifier("kid-cancel")
+                }
+                .padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 16)
+            }
+            .background(Color.white)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("kid-sheet")
+        }
+    }
+}
+
+struct CheckboxToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 24)).foregroundStyle(LW.brand)
+                configuration.label.font(.system(size: 15, weight: .semibold)).foregroundStyle(LW.ink).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+        }
+        .accessibilityValue(configuration.isOn ? "Ticked" : "Not ticked")
+        .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
     }
 }
 
